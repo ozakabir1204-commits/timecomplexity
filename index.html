@@ -1,0 +1,69 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Complexity Lab · Mr. Oza</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f7f0;color:#18332e;font:15px/1.5 system-ui,sans-serif}header{background:#153a31;color:white;padding:16px max(5vw,20px);display:flex;align-items:center;justify-content:space-between}.brand{font-weight:750;letter-spacing:-.04em;font-size:20px}.brand b{background:#d9f581;color:#17372d;padding:3px 7px;border-radius:7px;margin-right:9px}main{max-width:1190px;margin:auto;padding:36px 24px}h1{font:normal clamp(42px,6vw,72px)/1.05 Georgia;margin:0;letter-spacing:-.055em}p{margin:9px 0 20px}.layout{display:grid;grid-template-columns:1fr 1fr;gap:18px}.card{background:#fff;border:1px solid #ced6c9;border-radius:16px;padding:22px;min-width:0}h2{font-size:19px;margin:0 0 14px;letter-spacing:-.03em}select,button{font:inherit;border:1px solid #b6c5b8;padding:8px 12px;border-radius:8px;background:white;color:inherit}select{width:100%;margin:4px 0 12px}label,summary{font-weight:650}textarea{display:block;width:100%;height:235px;resize:vertical;background:#13342e;color:#e5f5d1;border:0;border-radius:10px;padding:16px;font:15px/1.65 monospace;tab-size:4;white-space:pre;overflow:auto}button{cursor:pointer;background:#d6f486;font-weight:700;padding:10px 18px;margin:12px 0}summary{cursor:pointer}details{font-size:13px}code{background:#eef2e8;padding:1px 3px}.metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px}.metric{background:#e6f0df;padding:13px;border-radius:10px}.metric+div{background:#fae9d8}.metric strong{display:block;font:normal clamp(23px,3vw,38px) Georgia;overflow-wrap:anywhere}.metric small{display:block}.controls{margin:19px 0 6px;display:flex;align-items:center;justify-content:space-between}input{width:100%;accent-color:#356b52}canvas{width:100%;height:180px;display:block}.legend{display:flex;gap:18px;font-size:13px}.legend span:before{content:'●';color:#32785d;margin-right:5px}.legend span+span:before{color:#bd651c}#reason{margin:13px 0 0;color:#43554b}.error{color:#913a22}footer{font-size:12px;color:#58675f;margin:18px 0}output{font-family:monospace}button:hover{background:#c6e872}:focus-visible{outline:3px solid #4684c6;outline-offset:2px}@media(max-width:780px){.layout{grid-template-columns:1fr}main{padding:25px 14px}.card{padding:16px}header small{font-size:11px}}
+</style>
+<header><span class="brand"><b>ƒ</b> Complexity Lab</span><small>AOIT &nbsp;/&nbsp; Mr. Oza</small></header><main><h1>How does your code grow?</h1><p>Edit a Python snippet, then explore how its work and memory change as the input grows.</p><div class="layout"><section class="card"><h2>Code workspace</h2><label for="example">Load an example</label><select id="example"></select><textarea id="src" aria-label="Python code" spellcheck="false" wrap="off"></textarea><button id="run">▶ &nbsp; Analyze code</button><div id="status" role="status"></div><details><summary>Supported Python &amp; counting rules</summary><p>Use four spaces per level. Write scalar assignments such as <code>x = 0</code>, <code>x = i</code> or <code>x += 1</code>. Create an empty list at the top level and use <code>items.append(i)</code>. Loop with <code>for i in range(n):</code>, a positive integer bound, or <code>range(n.bit_length())</code>. Use distinct names for new lists and loop counters. Comments start with #.</p><p>For positive integer n, bit_length() equals ⌊log₂ n⌋ + 1. The model counts one step per simple statement and one per loop iteration. It counts one memory slot per defined variable and one per stored list element, excluding input n. List append has amortized constant cost. Scalars use the unit-cost model. The readout includes lists built by the snippet.</p></details></section>
+<section class="card"><h2>Complexity analysis</h2><div class="metrics"><div class="metric"><small>Time complexity</small><strong id="time"></strong><span id="steps"></span></div><div class="metric"><small>Space complexity</small><strong id="space"></strong><span id="slots"></span></div></div><div class="controls"><label for="size">Input size</label><output id="sizeOut"></output></div><input type="range" id="size" min="1" max="128" value="16"><h2 style="margin:15px 0 0">Growth curve</h2><canvas id="chart" aria-label="Steps and memory slots from input size one to the selected size" role="img"></canvas><div class="legend"><span>Steps</span><span>Memory slots</span></div><p id="reason"></p></section></div><footer>Mr. Oza’s Computer Science Lab · AMS IV</footer></main><script>
+'use strict';
+const $=id=>document.getElementById(id);
+const examples={
+ 'Nested loops · count pairs':'pairs = 0\nfor i in range(n):\n    for j in range(n):\n        pairs += 1',
+ 'Linear scan · running total':'total = 0\nfor i in range(n):\n    total += i',
+ 'Build a list · linear memory':'values = []\nfor i in range(n):\n    values.append(i)',
+ 'Logarithmic · count binary digits':'digits = 0\nfor i in range(n.bit_length()):\n    digits += 1',
+ 'Mixed growth · n log n':'work = 0\nfor i in range(n):\n    for bit in range(n.bit_length()):\n        work += 1',
+ 'Constant work · copy the input':'value = n\ncopy = value'};
+function analyze(source){
+ const types=new Map([['n','scalar']]), stack=[], terms=[], allocations=[];
+ const keywords=new Set('False None True and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield range'.split(' '));
+ let previousLoop=false, previousDepth=0;
+ const lines=source.split('\n');
+ for(let index=0;index<lines.length;index++){
+ const raw=lines[index].split('#')[0].trimEnd();if(!raw)continue;
+ const fail=msg=>{throw Error('Line '+(index+1)+' — '+msg)};
+ const depth=(raw.length-raw.trimStart().length)/4;
+ if(raw.includes('\t')||!Number.isInteger(depth)||depth>stack.length)fail('Check indentation. Use four spaces per loop level.');
+ if(previousLoop&&depth<=previousDepth)fail('The preceding loop needs an indented body.');
+ stack.length=depth;
+ const line=raw.trim();let m;
+ const validate=name=>{if(name==='n'||keywords.has(name))fail('Choose a different variable name for '+name+'.')};
+ const scalar=v=>{if(!/^-?\d+$/.test(v)&&types.get(v)!=='scalar')fail('Expected an integer or a defined scalar, received '+v+'.')};
+ previousDepth=depth;previousLoop=false;
+ if((m=/^for ([A-Za-z_]\w*) in range\((n|n\.bit_length\(\)|[1-9]\d*)\):$/.exec(line))){
+ validate(m[1]);if(types.has(m[1]))fail('Choose a fresh loop counter.');
+ if(depth>=6||Number(m[2])>128)fail('Use at most six loop levels and literal bounds up to 128.');
+ types.set(m[1],'scalar');stack.push(m[2]);previousLoop=true;
+ }else if((m=/^([A-Za-z_]\w*)\s*=\s*\[\]$/.exec(line))){
+ validate(m[1]);if(depth||types.has(m[1]))fail('Initialize each new list once at the top level.');types.set(m[1],'list');
+ }else if((m=/^([A-Za-z_]\w*)\.append\(\s*(-?\d+|[A-Za-z_]\w*)\s*\)$/.exec(line))){
+ if(types.get(m[1])!=='list')fail('Initialize this list first.');scalar(m[2]);allocations.push([...stack]);
+ }else if((m=/^([A-Za-z_]\w*)\s*(\+=|=)\s*(-?\d+|[A-Za-z_]\w*)$/.exec(line))){
+ validate(m[1]);scalar(m[3]);if(types.get(m[1])==='list'||(m[2]==='+='&&!types.has(m[1])))fail('Initialize a scalar before updating it.');types.set(m[1],'scalar');
+ }else fail('Outside the supported Python subset. See the syntax guide.');
+ terms.push([...stack]);
+ }
+ if(previousLoop)throw Error('Add an indented statement to the final loop.');if(!terms.length)throw Error('Enter a snippet to analyze.');
+ return {terms,allocations,variables:types.size-1};
+}
+function order(terms){
+ let p=0,q=0;for(const term of terms){const a=term.filter(x=>x==='n').length,b=term.filter(x=>x==='n.bit_length()').length;if(a>p||(a===p&&b>q)){p=a;q=b}}
+ const exp=k=>k<=1?'':['','','²','³','⁴','⁵','⁶'][k];return 'O('+([p?'n'+exp(p):'',q?'log'+exp(q)+' n':''].filter(Boolean).join(' ')||'1')+')';
+}
+function sum(terms,n){return terms.reduce((s,t)=>s+t.reduce((a,x)=>a*(x==='n'?n:x==='n.bit_length()'?Math.floor(Math.log2(n))+1:Number(x)),1),0)}
+let model;
+function draw(){
+ const c=$('chart'),ctx=c.getContext('2d'),w=c.clientWidth,h=180,d=window.devicePixelRatio||1;c.width=w*d;c.height=h*d;ctx.scale(d,d);if(!model)return;
+ const n=+$('size').value, time=i=>sum(model.terms,i),space=i=>model.variables+sum(model.allocations,i);
+ $('sizeOut').textContent='n = '+n;$('steps').textContent=time(n).toLocaleString()+' steps';$('slots').textContent=space(n).toLocaleString()+' slots';
+ const max=Math.max(time(n),space(n)),left=52,right=w-14,top=16,base=h-26;
+ ctx.font='11px system-ui';for(let j=0;j<=2;j++){let y=base-(base-top)*j/2;ctx.strokeStyle='#dce4da';ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(right,y);ctx.stroke();ctx.fillStyle='#485c51';ctx.textAlign='right';ctx.fillText(Intl.NumberFormat('en',{notation:'compact'}).format(max*j/2),left-6,y+3)}
+ ctx.textAlign='center';ctx.fillText('1',left,h-7);if(n>1)ctx.fillText('n = '+n,right-12,h-7);
+ for(const [f,color] of [[time,'#32785d'],[space,'#bd651c']]){ctx.strokeStyle=ctx.fillStyle=color;ctx.lineWidth=2.5;ctx.beginPath();for(let i=1;i<=n;i++){const x=left+(right-left)*(i-1)/Math.max(1,n-1),y=base-(base-top)*f(i)/max;if(i===1)ctx.moveTo(x,y);else ctx.lineTo(x,y)}ctx.stroke();ctx.beginPath();ctx.arc(n===1?left:right,base-(base-top)*f(n)/max,3,0,Math.PI*2);ctx.fill()}
+}
+function clearResult(message){model=null;for(const id of ['time','space','steps','slots','reason'])$(id).textContent='';$('time').textContent=$('space').textContent='—';$('status').textContent=message;draw()}
+function run(){try{model=analyze($('src').value);$('time').textContent=order(model.terms);$('space').textContent=order(model.allocations);$('reason').textContent='Each nested loop multiplies the work inside it. '+(model.allocations.length?'Each append keeps one more element in memory.':'Only a fixed number of variables is stored as n grows.');$('status').textContent='';draw()}catch(e){clearResult(e.message)}}
+for(const k of Object.keys(examples))$('example').add(new Option(k,k));$('example').add(new Option('Custom snippet',''));$('example').onchange=()=>{if($('example').value){$('src').value=examples[$('example').value];run()}else{$('src').value='';clearResult('Enter code, then select Analyze code.');$('src').focus()}};
+$('src').oninput=()=>{$('example').value='';clearResult('Code changed. Select Analyze code to update.')};
+$('src').onkeydown=e=>{if(e.key==='Tab'&&!e.shiftKey){e.preventDefault();$('src').setRangeText('    ',$('src').selectionStart,$('src').selectionEnd,'end');$('src').oninput()}if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();run()}};
+$('run').onclick=run;$('size').oninput=()=>{$('sizeOut').textContent='n = '+$('size').value;draw()};window.addEventListener('resize',draw);$('example').onchange();
+</script></html>
